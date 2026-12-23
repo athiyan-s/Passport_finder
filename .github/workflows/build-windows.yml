@@ -1,0 +1,58 @@
+name: Build Windows Installer (.exe)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Verify / download offline AI models
+        run: python download_models.py
+
+      - name: Run automated test suite
+        run: pytest -v
+
+      - name: Build Windows app with PyInstaller
+        run: pyinstaller --clean --noconfirm passport_finder.spec
+
+      - name: Install Inno Setup 6
+        run: choco install innosetup -y
+
+      - name: Build Windows Setup Installer (.exe)
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\passport_finder.iss
+
+      - name: Package Portable Windows ZIP
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist\PassportPhotoFinder\* -DestinationPath dist\PassportPhotoFinder-Portable-Windows.zip -Force
+
+      - name: Upload Windows Installer (.exe)
+        uses: actions/upload-artifact@v4
+        with:
+          name: PassportPhotoFinder-Windows-Installer
+          path: dist/installer/PassportPhotoFinder-Setup-*.exe
+
+      - name: Upload Portable Windows ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: PassportPhotoFinder-Windows-Portable
+          path: dist/PassportPhotoFinder-Portable-Windows.zip

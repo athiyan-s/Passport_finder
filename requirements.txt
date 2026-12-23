@@ -1,0 +1,6 @@
+PySide6-Essentials>=6.7.0,<7.0.0
+opencv-python>=4.10.0
+numpy>=1.26.4,<2.3.0
+Pillow>=10.4.0
+pytest>=8.0.0
+pyinstaller>=6.10.0
