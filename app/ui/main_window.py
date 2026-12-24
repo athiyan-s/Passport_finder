@@ -5,8 +5,9 @@ from __future__ import annotations
 import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QDate, Qt
+from PySide6.QtCore import QDate, Qt, QTimer
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QComboBox,
     QDateEdit,
@@ -33,7 +34,9 @@ from app.face_engine import FaceEngine
 from app.ui.preview_dialog import ComparePreviewDialog
 from app.ui.reference_panel import ReferencePhotoPanel
 from app.ui.results_grid import ResultsGrid
-from app.ui.workers import IndexWorker, SearchWorker
+from app.ui.update_dialog import UpdateDialog
+from app.ui.workers import IndexWorker, SearchWorker, UpdateCheckWorker
+from app.updater import UpdateInfo
 
 MIN_MATCH_PRESETS: list[tuple[str, int]] = [
     ("Above 90% (Default — High Accuracy)", 90),
@@ -62,6 +65,8 @@ class MainWindow(QMainWindow):
         self._cache = EmbeddingCache(get_database_path())
         self._search_worker: SearchWorker | None = None
         self._index_worker: IndexWorker | None = None
+        self._update_worker: UpdateCheckWorker | None = None
+        self._available_update: UpdateInfo | None = None
 
         self.setWindowTitle(f"{APP_NAME} v{__version__}")
         self.resize(1280, 820)
@@ -71,6 +76,10 @@ class MainWindow(QMainWindow):
         self._apply_saved_settings()
         self._refresh_cache_stats()
         self._update_search_button_state()
+
+        # Quietly check for OTA updates 2s after startup if enabled (offline-safe)
+        if self._settings.auto_check_updates:
+            QTimer.singleShot(2000, lambda: self._check_for_updates(manual=False))
 
     def _build_ui(self) -> None:
         central = QWidget()
@@ -128,7 +137,40 @@ class MainWindow(QMainWindow):
         self._btn_index.clicked.connect(self._toggle_indexing)
         top_layout.addWidget(self._btn_index)
 
+        self._btn_version = QPushButton(f"v{__version__} • Check Updates")
+        self._btn_version.setObjectName("VersionButton")
+        self._btn_version.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_version.setToolTip("Check online for a newer version of Passport Photo Finder")
+        self._btn_version.clicked.connect(lambda: self._check_for_updates(manual=True))
+        top_layout.addWidget(self._btn_version)
+
         main_layout.addWidget(top_bar)
+
+        # ── Collapsible OTA Update Banner (shown only when a newer published release exists) ──
+        self._update_banner = QFrame()
+        self._update_banner.setObjectName("UpdateBanner")
+        ub_layout = QHBoxLayout(self._update_banner)
+        ub_layout.setContentsMargins(20, 8, 20, 8)
+        ub_layout.setSpacing(10)
+
+        self._update_banner_lbl = QLabel("A new update is available.")
+        self._update_banner_lbl.setObjectName("UpdateBannerText")
+        ub_layout.addWidget(self._update_banner_lbl, 1)
+
+        btn_update_now = QPushButton("Update Now")
+        btn_update_now.setObjectName("UpdateNowButton")
+        btn_update_now.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_update_now.clicked.connect(self._open_update_dialog)
+        ub_layout.addWidget(btn_update_now)
+
+        btn_dismiss_update = QPushButton("Later")
+        btn_dismiss_update.setObjectName("CompactButton")
+        btn_dismiss_update.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_dismiss_update.clicked.connect(lambda: self._update_banner.setVisible(False))
+        ub_layout.addWidget(btn_dismiss_update)
+
+        self._update_banner.setVisible(False)
+        main_layout.addWidget(self._update_banner)
 
         # ── Main Content Split ──
         body = QWidget()
@@ -601,6 +643,82 @@ class MainWindow(QMainWindow):
         )
         dlg.exec()
 
+    # ── OTA Update Flow ──
+
+    def _check_for_updates(self, manual: bool = False) -> None:
+        if self._update_worker and self._update_worker.isRunning():
+            return
+        if manual:
+            self._btn_version.setText("Checking...")
+            self._btn_version.setEnabled(False)
+
+        self._update_worker = UpdateCheckWorker(manual=manual)
+        self._update_worker.update_available.connect(self._on_update_available)
+        self._update_worker.up_to_date.connect(
+            lambda m=manual: self._on_up_to_date(m)
+        )
+        self._update_worker.check_failed.connect(
+            lambda err, m=manual: self._on_update_check_failed(err, m)
+        )
+        self._update_worker.start()
+
+    def _on_update_available(self, info: UpdateInfo) -> None:
+        self._btn_version.setText(f"Update v{info.version} Ready")
+        self._btn_version.setEnabled(True)
+        self._available_update = info
+
+        is_manual = self._update_worker.manual if self._update_worker else False
+        if not is_manual and self._settings.skipped_version == info.version:
+            return
+
+        self._update_banner_lbl.setText(
+            f"New Update Available: {APP_NAME} v{info.version} is ready to install "
+            f"(currently on v{__version__})."
+        )
+        self._update_banner.setVisible(True)
+        if is_manual:
+            self._open_update_dialog()
+
+    def _on_up_to_date(self, manual: bool) -> None:
+        self._btn_version.setText(f"v{__version__} • Check Updates")
+        self._btn_version.setEnabled(True)
+        if manual:
+            QMessageBox.information(
+                self,
+                "Up to Date",
+                f"You are already running the latest version ({APP_NAME} v{__version__}).",
+            )
+
+    def _on_update_check_failed(self, _err: str, manual: bool) -> None:
+        self._btn_version.setText(f"v{__version__} • Check Updates")
+        self._btn_version.setEnabled(True)
+        if manual:
+            QMessageBox.information(
+                self,
+                "Unable to Check Updates",
+                "Could not reach the update server right now.\n\n"
+                "Please verify your internet connection and try again.",
+            )
+
+    def _open_update_dialog(self) -> None:
+        if self._available_update is None:
+            return
+        dlg = UpdateDialog(self._available_update, parent=self)
+        dlg.skip_version_requested.connect(self._on_skip_version)
+        dlg.install_started.connect(self._on_install_started)
+        dlg.exec()
+
+    def _on_skip_version(self, version: str) -> None:
+        self._settings.skipped_version = version
+        self._settings.save()
+        self._update_banner.setVisible(False)
+
+    def _on_install_started(self) -> None:
+        self.close()
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
+
     def closeEvent(self, event) -> None:
         if self._search_worker and self._search_worker.isRunning():
             self._search_worker.request_stop()
@@ -608,6 +726,8 @@ class MainWindow(QMainWindow):
         if self._index_worker and self._index_worker.isRunning():
             self._index_worker.request_stop()
             self._index_worker.wait(3000)
+        if self._update_worker and self._update_worker.isRunning():
+            self._update_worker.wait(1000)
         self._save_settings()
         self._cache.close()
         super().closeEvent(event)

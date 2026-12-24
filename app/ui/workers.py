@@ -1,4 +1,4 @@
-"""Qt background worker threads wrapping the crawler and pre-indexer."""
+"""Qt background worker threads wrapping the crawler, pre-indexer, and OTA updater."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from app.crawler import (
 )
 from app.database import EmbeddingCache
 from app.face_engine import DetectedFace, FaceEngine
+from app.updater import UpdateInfo, check_for_update, download_installer
 
 
 class SearchWorker(QThread):
@@ -110,3 +111,54 @@ class IndexWorker(QThread):
             self.indexing_finished.emit(final_progress, self._stop_event.is_set())
         except Exception as exc:
             self.error_occurred.emit(str(exc))
+
+
+class UpdateCheckWorker(QThread):
+    """Checks GitHub Releases in the background without blocking app startup."""
+
+    update_available = Signal(object)  # UpdateInfo
+    up_to_date = Signal()
+    check_failed = Signal(str)
+
+    def __init__(self, manual: bool = False) -> None:
+        super().__init__()
+        self.manual = manual
+
+    def run(self) -> None:
+        try:
+            info = check_for_update()
+            if info is not None:
+                self.update_available.emit(info)
+            else:
+                self.up_to_date.emit()
+        except Exception as exc:
+            self.check_failed.emit(str(exc))
+
+
+class UpdateDownloadWorker(QThread):
+    """Downloads and verifies the Windows OTA update installer in the background."""
+
+    progress_changed = Signal(int, int)  # (downloaded_bytes, total_bytes)
+    download_ready = Signal(str)  # Path to verified installer .exe
+    download_failed = Signal(str)
+
+    def __init__(self, update: UpdateInfo) -> None:
+        super().__init__()
+        self._update = update
+        self._cancel_event = threading.Event()
+
+    def request_cancel(self) -> None:
+        self._cancel_event.set()
+
+    def run(self) -> None:
+        try:
+            path = download_installer(
+                update=self._update,
+                progress_cb=lambda d, t: self.progress_changed.emit(d, t),
+                should_cancel=self._cancel_event.is_set,
+            )
+            self.download_ready.emit(str(path))
+        except InterruptedError:
+            self.download_failed.emit("cancelled")
+        except Exception as exc:
+            self.download_failed.emit(str(exc))

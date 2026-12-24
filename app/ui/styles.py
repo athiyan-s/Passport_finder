@@ -53,6 +53,47 @@ QWidget {
     font-weight: 600;
 }
 
+#VersionButton {
+    background-color: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    padding: 5px 11px;
+    color: #475569;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+#VersionButton:hover {
+    background-color: #eff6ff;
+    border-color: #bfdbfe;
+    color: #1d4ed8;
+}
+
+#UpdateBanner {
+    background-color: #eff6ff;
+    border-bottom: 1px solid #bfdbfe;
+}
+
+#UpdateBannerText {
+    color: #1e40af;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+#UpdateNowButton {
+    background-color: #2563eb;
+    border: 1px solid #2563eb;
+    border-radius: 7px;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 5px 14px;
+}
+
+#UpdateNowButton:hover {
+    background-color: #1d4ed8;
+}
+
 /* ── Cards & Containers ── */
 #SideCard, #StatusBarFrame, #PreviewCard, #MetaBox {
     background-color: #ffffff;

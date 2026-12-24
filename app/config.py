@@ -59,6 +59,8 @@ class AppSettings:
     search_mode: str = "latest_first"  # "latest_first" or "estimated_date"
     date_window_days: int = 0  # 0 = expand outward through all photos
     skip_hidden_dirs: bool = True
+    auto_check_updates: bool = True
+    skipped_version: str = ""
 
     @classmethod
     def load(cls, path: Path | None = None) -> "AppSettings":

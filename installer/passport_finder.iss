@@ -1,8 +1,11 @@
-; Inno Setup Script for Passport Photo Finder (Windows Installer)
-; Compiles dist\PassportPhotoFinder\* into dist\installer\PassportPhotoFinder-Setup-1.0.0.exe
+; Inno Setup Script for Passport Photo Finder (Windows Installer + Seamless OTA Upgrade)
+; Compiles dist\PassportPhotoFinder\* into dist\installer\PassportPhotoFinder-Setup-<version>.exe
+
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.0"
+#endif
 
 #define MyAppName "Passport Photo Finder"
-#define MyAppVersion "1.0.0"
 #define MyAppPublisher "Photo Studio Tools"
 #define MyAppExeName "PassportPhotoFinder.exe"
 
@@ -17,6 +20,9 @@ DisableProgramGroupPage=yes
 ; Allow installing for current user without admin rights, or all users if admin
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+; Support seamless OTA upgrades while app is running
+CloseApplications=yes
+RestartApplications=yes
 OutputDir=..\dist\installer
 OutputBaseFilename=PassportPhotoFinder-Setup-{#MyAppVersion}
 SetupIconFile=..\assets\app_icon.ico
